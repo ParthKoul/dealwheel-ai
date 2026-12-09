@@ -89,7 +89,7 @@
   .listings-lock { position: absolute; left: 0; right: 0; top: 2.4rem; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.55rem; text-align: center; padding: 1rem; background: linear-gradient(180deg, rgba(245,247,250,0.2), rgba(245,247,250,0.9) 42%); border-radius: 14px; }
   .unlock-btn { font-size: 1.08rem; padding: 1rem 1.6rem; min-width: min(100%, 300px); box-shadow: 0 8px 22px rgba(19, 112, 208, 0.28); }
   .listings-lock p { margin: 0; color: var(--muted); font-size: 0.88rem; max-width: 340px; }
-  #backTo1, #backTo2, #prevLot, #nextLot {
+  #backTo1, #backTo2, .lot-prev, .lot-next {
     border-radius: 999px;
     padding: 0.55rem 1rem;
     font-size: 0.88rem;
@@ -350,11 +350,15 @@
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem">
       <h2 style="margin:0" id="deckTitle">Better alternatives</h2>
       <div style="display:flex;gap:0.4rem">
-        <button class="btn btn-secondary" id="prevLot" disabled>← Previous</button>
-        <button class="btn btn-secondary" id="nextLot">Next Best Lot →</button>
+        <button class="btn btn-secondary lot-prev" id="prevLot" type="button" disabled>← Previous</button>
+        <button class="btn btn-secondary lot-next" id="nextLot" type="button">Next Best Lot →</button>
       </div>
     </div>
     <div class="grid-3" id="deck"></div>
+    <div style="display:flex;justify-content:center;gap:0.4rem;margin-top:1rem">
+      <button class="btn btn-secondary lot-prev" type="button" disabled>← Previous</button>
+      <button class="btn btn-secondary lot-next" type="button">Next Best Lot →</button>
+    </div>
     <div style="text-align:center;margin-top:1rem">
       <button class="btn btn-secondary" id="backTo1">← Edit search</button>
     </div>
@@ -1189,10 +1193,8 @@ async function fetchLiveListings(budget, prefs, distance = 50) {
 
 function updateLotButtons() {
   const list = window._deckList || ranked;
-  const prev = document.getElementById('prevLot');
-  const next = document.getElementById('nextLot');
-  if (prev) prev.disabled = offset <= 0;
-  if (next) next.disabled = offset + 3 >= list.length;
+  document.querySelectorAll('.lot-prev').forEach((b) => { b.disabled = offset <= 0; });
+  document.querySelectorAll('.lot-next').forEach((b) => { b.disabled = offset + 3 >= list.length; });
 }
 function page1Prefs() {
   return {
@@ -1374,13 +1376,31 @@ if (document.getElementById('findBtn')) document.getElementById('findBtn').oncli
   btn.disabled = false;
   btn.textContent = 'Find Better Deals';
 };
-if (document.getElementById('nextLot')) document.getElementById('nextLot').onclick = () => {
-  const list = window._deckList || ranked;
-  if (offset + 3 < list.length) { offset += 3; renderDeck(); }
-};
-if (document.getElementById('prevLot')) document.getElementById('prevLot').onclick = () => {
-  if (offset > 0) { offset = Math.max(0, offset - 3); renderDeck(); }
-};
+if (document.querySelector('.lot-next')) {
+  document.querySelectorAll('.lot-next').forEach((b) => {
+    b.onclick = () => {
+      const list = window._deckList || ranked;
+      if (offset + 3 < list.length) {
+        offset += 3;
+        renderDeck();
+        const deck = document.getElementById('deck');
+        if (deck) deck.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    };
+  });
+}
+if (document.querySelector('.lot-prev')) {
+  document.querySelectorAll('.lot-prev').forEach((b) => {
+    b.onclick = () => {
+      if (offset > 0) {
+        offset = Math.max(0, offset - 3);
+        renderDeck();
+        const deck = document.getElementById('deck');
+        if (deck) deck.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    };
+  });
+}
 ['budget','minYear','maxMiles','brand','considering','smartInput','zip','luxury','sport','reliability'].forEach(id => {
   const el = document.getElementById(id);
   if (!el) return;
@@ -1600,22 +1620,17 @@ async function showDetail(id) { window._currentId = id;
         <div class="price">$${Number(l.price || 0).toLocaleString()}</div>
         <div style="font-size:0.8rem;color:var(--muted)">${Number(l.mileage || 0).toLocaleString()} mi • ${esc(l.location || '')}</div>
         <div class="card-actions">
-          <button class="btn" type="button" data-vdp="${esc(l.vdp)}" onclick="gateDealer(0, this.dataset.vdp)">View listing</button>
+          <button class="btn" type="button" data-vdp="${esc(l.vdp)}" onclick="openListing(this.dataset.vdp)">View listing</button>
         </div>
       </div>
     </div>`).join('');
-  const locked = live.length > 0 && !hasContact();
   const listingsBlock = live.length
     ? `<div id="listingsGate" style="position:relative;margin-top:1.4rem">
         <h3 style="margin:0 0 0.6rem">Available cars</h3>
-        <div id="listingsBody" class="${locked ? 'listings-locked' : 'listings-in'}">
+        <div id="listingsBody" class="listings-in">
           ${stockNote}
           <div class="grid-3">${listingCards}</div>
         </div>
-        ${locked ? `<div id="listingsLock" class="listings-lock">
-          <button class="btn unlock-btn" type="button" onclick="unlockListings()">Unlock real listings</button>
-          <p>See the dealer photos, prices, and miles. We only ask once.</p>
-        </div>` : ''}
       </div>`
     : stockNote;
   window._currentCar = c;
@@ -1755,6 +1770,16 @@ function safeImg(url) {
 function jsArg(s) {
   return esc(JSON.stringify(String(s ?? '')));
 }
+function openListing(vdp) {
+  window._pendingListing = vdp || '';
+  window._formForListings = true;
+  if (!hasContact()) {
+    openInquiry();
+    return;
+  }
+  revealListings();
+  gateDealer(0, vdp);
+}
 function gateDealer(id, vdp) {
   let url;
   try { url = new URL(vdp); } catch { return; }
@@ -1884,7 +1909,9 @@ function openInquiry(e) {
   const title = document.getElementById('modalVehicle');
   if (title) {
     title.textContent = c
-      ? ((window._formForListings ? 'Unlock listings for the ' : 'Checking ') + c.year + ' ' + c.make + ' ' + c.model + (c.trim ? ' ' + c.trim : ''))
+      ? (window._pendingListing
+        ? ('Your details open the listing for the ' + c.year + ' ' + c.make + ' ' + c.model)
+        : ((window._formForListings ? 'Unlock listings for the ' : 'Checking ') + c.year + ' ' + c.make + ' ' + c.model + (c.trim ? ' ' + c.trim : '')))
       : 'Tell us how to reach you for this car.';
   }
   const name = document.getElementById('inqName');
@@ -1929,12 +1956,15 @@ if (document.getElementById('submitInquiry')) document.getElementById('submitInq
   document.getElementById('inquirySuccess').textContent = 'Saved. We will only ask this once.';
   document.getElementById('inquirySuccess').style.display = 'block';
   const openedListings = !!window._formForListings;
+  const pending = window._pendingListing || '';
+  window._pendingListing = '';
+  if (pending) gateDealer(0, pending);
   setTimeout(() => {
     btn.textContent = 'Send Inquiry';
     btn.disabled = false;
     document.getElementById('inquiryModal').style.display = 'none';
     if (openedListings) revealListings();
-  }, 500);
+  }, 400);
 };
 
 if (document.getElementById('stickyInquiry')) {
